@@ -9,6 +9,7 @@ from selenium.common.exceptions import StaleElementReferenceException, TimeoutEx
 from handler.browser_ops import (
     LearningWait as WebDriverWait, first_css, counter_progress,
     visible_text_groups, click_first_available as click_available,
+    click_challenge,
 )
 
 
@@ -427,6 +428,8 @@ def start_spell(driver, timeout=35):
             return "input"
         if sentence_spell_ready(driver):
             return "sentence"
+        if click_challenge(driver):
+            continue
         if restart_completed_section(driver):
             continue
         warning_ok = next(

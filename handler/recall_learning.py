@@ -10,6 +10,7 @@ from selenium.webdriver.support import expected_conditions as EC
 from handler.browser_ops import (
     LearningWait as WebDriverWait, first_css,
     counter_progress, visible_text_groups, VISIBLE_JS, click_first_available as click_available,
+    challenge_visible, click_challenge,
 )
 
 
@@ -123,6 +124,8 @@ def start_recall(driver, timeout=18):
             return "sentence"
         if get_active_card(driver) is not None:
             return "card"
+        if click_challenge(driver):
+            continue
         if recall_complete(driver):
             reset_buttons = [
                 element
@@ -568,7 +571,8 @@ class RecallLearning:
 
         if not enter_recall(driver):
             raise TimeoutException("리콜학습 페이지에 진입하지 못했습니다.")
-        if recall_complete(driver):
+        # "200% 도전" 버튼이 보이면 1회차만 끝난 상태라 아직 할 일이 있다.
+        if recall_complete(driver) and not challenge_visible(driver):
             print("리콜학습이 이미 필수 200% 완료 상태입니다.")
             return 0
         learning_mode = start_recall(driver)
