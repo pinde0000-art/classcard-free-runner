@@ -42,18 +42,5 @@ jobs:
       - name: 계정 프로필·목록 동기화
         if: inputs.account_id != ''
         run: python -u export_account_catalog.py
-      - name: 클래스·세트 목록 읽기
-        if: inputs.account_id == ''
-        run: python -u export_catalog.py
-      - name: 변경된 목록 게시
-        if: inputs.account_id == ''
-        run: |
-          if git diff --quiet -- docs/catalog.json; then
-            echo "목록 변경 없음"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/catalog.json
-          git commit -m "Update Classcard catalog"
-          git push
+      - name: 진단
+        run: python -u debug_classes.py
