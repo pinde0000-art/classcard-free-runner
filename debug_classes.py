@@ -1,37 +1,39 @@
-"""일회성 진단: /Main 화면에서 클래스 링크가 어떻게 생겼는지 구조만 출력한다."""
-import re, time
-from selenium.webdriver.common.by import By
-from classcard_catalog import make_driver, read_class_links
+"""일회성 진단 2: 숨은 go_class_idx 클래스를 열 수 있는지 확인한다."""
+import re, requests
+from bs4 import BeautifulSoup
+from classcard_catalog import make_driver
 from batch_learning import login
-
-SCRIPT = r"""
-const out = [];
-const short = (s) => (s || '').replace(/\s+/g, ' ').trim().slice(0, 40);
-for (const el of document.querySelectorAll('*')) {
-  const attrs = [...el.attributes].filter(a => /href|onclick|data-|^id$|^class$/.test(a.name))
-    .map(a => `${a.name}=${a.value.slice(0, 120)}`);
-  const joined = attrs.join(' ');
-  if (/class(main|_idx|idx|-idx|_id)|ClassMain|folder|more|더보기|폴더/i.test(joined) || /더보기|폴더|대기|승인/.test(el.childElementCount === 0 ? el.textContent : '')) {
-    const vis = el.offsetParent !== null || getComputedStyle(el).position === 'fixed';
-    out.push(`${el.tagName.toLowerCase()} vis=${vis} ${joined} | ${el.childElementCount === 0 || el.tagName === 'A' ? short(el.textContent) : ''}`);
-  }
-}
-return out;
-"""
 
 driver = make_driver()
 try:
     login(driver)
     driver.get("https://www.classcard.net/Main")
-    for t in (0, 2, 5, 10):
-        time.sleep(t and (t - (0 if t == 2 else (2 if t == 5 else 5))))
-        links = read_class_links(driver)
-        print(f"[{t}s] read_class_links -> {len(links)}: {[(c['class_id'], c['class_name'][:30]) for c in links]}", flush=True)
+    import time; time.sleep(3)
+    info = driver.execute_script("""
+      return [...document.querySelectorAll('input.go_class_idx')].map(el => {
+        const p = el.parentElement;
+        return {id: el.id, value: el.value, name: el.name,
+                parent: p ? (p.tagName + '.' + p.className).slice(0, 80) : '',
+                sib: p ? [...p.children].map(c => c.tagName + '.' + (c.className||'') + (c.id ? '#'+c.id : '')).join(' ; ').slice(0, 300) : ''};
+      });""")
+    for row in info: print("INPUT", row, flush=True)
     src = driver.page_source
-    print("page_source ClassMain ids:", sorted(set(re.findall(r"ClassMain/(\d+)", src, re.I))), flush=True)
-    print("other class-id-like:", sorted(set(re.findall(r"class_idx['\"]?\s*[:=]\s*['\"]?(\d+)", src, re.I)))[:50], flush=True)
-    print("url:", driver.current_url, flush=True)
-    for line in driver.execute_script(SCRIPT)[:250]:
-        print("  ", line, flush=True)
+    for m in re.finditer(r"go_class_idx", src):
+        pass
+    js = [m.group(0) for m in re.finditer(r".{0,160}go_class_idx.{0,200}", src) if "<input" not in m.group(0)]
+    for snippet in js[:6]: print("JS", re.sub(r"\s+", " ", snippet), flush=True)
+    cookies = {c["name"]: c["value"] for c in driver.get_cookies()}
+    ua = driver.execute_script("return navigator.userAgent")
+    for cid in re.findall(r"go_class_idx_(\d+)", src):
+        r = requests.get(f"https://www.classcard.net/ClassMain/{cid}", cookies=cookies, headers={"User-Agent": ua}, timeout=20, allow_redirects=False)
+        soup = BeautifulSoup(r.text, "html.parser")
+        title = soup.select_one(".cc-class-title, .class-name, .class-title, title")
+        alert = re.search(r"alert\(['\"]([^'\"]{0,80})", r.text)
+        print(f"CLASS {cid}: status={r.status_code} loc={r.headers.get('Location','')} set-items={len(soup.select('.set-items'))} "
+              f"title={(title.get_text(' ', strip=True)[:40] if title else '')!r} alert={alert.group(1) if alert else ''!r}", flush=True)
+        if r.status_code == 200:
+            cands = [clean for el in soup.select('[class*=class-name],[class*=class-title],[class*=cname],h1,h2,h3')[:6]
+                     if (clean := el.get_text(' ', strip=True)[:40])]
+            print("   heads:", cands, flush=True)
 finally:
     driver.quit()
