@@ -588,21 +588,28 @@ async function loadAccountCatalog(account, { background = false, force = false }
     RUNNER_PANEL.classList.remove('is-loading');
   }
 }
+let refreshing = false;
 $('catalog-refresh').addEventListener('click', async () => {
-  if (isRunning || !activeAccount) return;
-  STATUS.textContent = '목록을 새로 확인하고 있습니다.'; STATUS.classList.remove('error');
+  // 여러 번 눌러도 한 번만 실행한다. 겹친 요청은 서로를 취소해 결과가 늦어진다.
+  if (refreshing || isRunning || !activeAccount) return;
+  refreshing = true; $('catalog-refresh').disabled = true;
+  const account = activeAccount;
+  STATUS.textContent = '목록을 새로 확인하고 있습니다. 1~2분 걸릴 수 있어요.'; STATUS.classList.remove('error');
   try {
-    await api('/account/refresh', { account_id: activeAccount.account_id, account_token: activeAccount.account_token });
-    // 처음엔 짧게, 점점 길게 확인해서 빨리 끝나는 경우를 놓치지 않는다.
-    let delay = 900;
-    for (let attempt = 0; attempt < 32; attempt += 1) {
+    await api('/account/refresh', { account_id: account.account_id, account_token: account.account_token });
+    // 처음엔 짧게, 점점 길게 확인해서 빨리 끝나는 경우를 놓치지 않는다. 최대 약 3분.
+    let delay = 900, status = 'syncing', error = '';
+    for (let attempt = 0; attempt < 64 && status === 'syncing'; attempt += 1) {
       await wait(delay);
       delay = Math.min(3000, Math.round(delay * 1.4));
-      const data = await api('/account/status', { account_id: activeAccount.account_id, account_token: activeAccount.account_token });
-      if (data.account.status !== 'syncing') break;
+      const data = await api('/account/status', { account_id: account.account_id, account_token: account.account_token });
+      status = data.account.status; error = data.account.error || '';
     }
-    await loadAccountCatalog(activeAccount, { background: true, force: true });
+    if (status === 'syncing') throw new Error('목록 확인이 아직 끝나지 않았습니다. 잠시 후 다시 눌러 주세요.');
+    if (status === 'error') throw new Error(error || '목록을 새로 불러오지 못했습니다.');
+    await loadAccountCatalog(account, { background: true, force: true });
   } catch (error) { STATUS.textContent = error.message; STATUS.classList.add('error'); }
+  finally { refreshing = false; $('catalog-refresh').disabled = isRunning; }
 });
 
 /* ---------------- 화면 전환 ---------------- */
